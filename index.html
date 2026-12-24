@@ -74,6 +74,12 @@
 <div id="master-view" class="hidden">
   <div id="master-setup" class="card">
     <h2>🎛️ Setup New Game</h2>
+    <label>Reconnect to Existing Room:</label>
+    <div style="display:flex; gap:8px; margin:8px 0 20px;">
+      <input id="master-room-input" placeholder="Room Code (e.g. ABCD)" maxlength="4"
+        style="text-transform:uppercase; margin:0;">
+      <button class="btn-primary" onclick="connectMaster()">Reconnect</button>
+    </div>
     <label>Number of Rounds:</label>
     <div style="display:flex; gap:12px; align-items:center; margin:10px 0 20px;">
       <button class="btn-ghost" onclick="adjustRoundCount(-1)">-</button>
