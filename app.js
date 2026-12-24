@@ -499,7 +499,8 @@ function setupTVStage(room) {
     const candidates = [
       `./images/round${room.current_round}/${clampedQ}.jpg`,
       `./images/round${room.current_round}/${clampedQ}.png`,
-      `./images/round${room.current_round}/${clampedQ}.webp`
+      `./images/round${room.current_round}/${clampedQ}.webp`,
+      `./images/round${room.current_round}/${clampedQ}.jpeg`
     ];
     let idx = 0;
     img.onerror = () => {
