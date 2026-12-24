@@ -3,6 +3,7 @@ const sb = (supabaseUrl && supabaseAnonKey && !supabaseUrl.includes('YOUR_PROJEC
   ? window.supabase.createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
+const SESSION_STORAGE_KEY = 'pictureQuizSession';
 let currentRole = null;
 let activeRoomCode = null;
 let myPlayerId = null;
@@ -31,6 +32,31 @@ function requireSupabase() {
     return false;
   }
   return true;
+}
+
+function getSavedSession() {
+  const value = sessionStorage.getItem(SESSION_STORAGE_KEY);
+  if (!value) return null;
+  try {
+    const saved = JSON.parse(value);
+    return saved && ['master', 'player', 'tv'].includes(saved.role)
+      && typeof saved.roomCode === 'string' && saved.roomCode.trim()
+      ? saved
+      : null;
+  } catch (error) {
+    console.warn('Could not restore the saved quiz session.', error);
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    return null;
+  }
+}
+
+function saveSession(role, roomCode, playerName = '', playerId = '') {
+  sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+    role,
+    roomCode,
+    playerName,
+    playerId
+  }));
 }
 
 function getQuestionKey(room) {
@@ -74,15 +100,33 @@ function playSound(type) {
   osc.stop(ctx.currentTime + 0.45);
 }
 
-window.onload = () => {
+window.onload = async () => {
   const params = new URLSearchParams(window.location.search);
-  const role = params.get('role');
-  const room = params.get('room');
-  if (role) selectRole(role);
-  if (room && role === 'player') {
-    document.getElementById('player-room-input').value = room.toUpperCase();
+  const requestedRole = params.get('role');
+  const saved = getSavedSession();
+  const role = ['master', 'player', 'tv'].includes(requestedRole) ? requestedRole : saved?.role;
+  if (role) {
+    selectRole(role);
+    initSetupRounds();
+
+    const savedForRole = saved?.role === role ? saved : null;
+    const room = (params.get('room') || savedForRole?.roomCode || '').toUpperCase();
+    if (role === 'master') {
+      document.getElementById('master-room-input').value = room;
+      if (room) await connectMaster();
+    } else if (role === 'tv') {
+      document.getElementById('tv-room-input').value = room;
+      if (room) await connectTV();
+    } else {
+      document.getElementById('player-room-input').value = room;
+      if (savedForRole && savedForRole.roomCode === room) {
+        document.getElementById('player-name-input').value = savedForRole.playerName || '';
+        if (savedForRole.playerName) await joinGame();
+      }
+    }
+  } else {
+    initSetupRounds();
   }
-  initSetupRounds();
 };
 
 function selectRole(role) {
@@ -245,6 +289,20 @@ async function createGame() {
   const { error } = await sb.from('quiz_rooms').insert(newRoom);
   if (error) return alert('Could not create room: ' + error.message);
 
+  saveSession('master', code);
+  document.getElementById('master-setup').classList.add('hidden');
+  document.getElementById('master-controls').classList.remove('hidden');
+  await subscribeToRoom(code);
+}
+
+async function connectMaster() {
+  if (!requireSupabase()) return;
+  const code = document.getElementById('master-room-input').value.trim().toUpperCase();
+  if (!code) return alert('Enter a Room Code.');
+  const { data } = await sb.from('quiz_rooms').select('room_code').eq('room_code', code).single();
+  if (!data) return alert('Room not found!');
+
+  saveSession('master', code);
   document.getElementById('master-setup').classList.add('hidden');
   document.getElementById('master-controls').classList.remove('hidden');
   await subscribeToRoom(code);
@@ -426,6 +484,7 @@ async function connectTV() {
   const { data } = await sb.from('quiz_rooms').select('room_code').eq('room_code', code).single();
   if (!data) return alert('Room not found!');
 
+  saveSession('tv', code);
   document.getElementById('tv-connect').classList.add('hidden');
   document.getElementById('tv-board').classList.remove('hidden');
   document.getElementById('tv-code').innerText = code;
@@ -535,16 +594,33 @@ async function joinGame() {
   const { data: room } = await sb.from('quiz_rooms').select('room_code').eq('room_code', code).single();
   if (!room) return alert('Room not found!');
 
-  myPlayerId = 'p_' + Math.random().toString(36).slice(2, 11);
-  const { error } = await sb.from('quiz_players').insert({
-    id: myPlayerId,
-    room_code: code,
-    team_name: name,
-    buzz_sound: sound,
-    score: 0
-  });
-  if (error) return alert('Could not join: ' + error.message);
+  const saved = getSavedSession();
+  let existingPlayer = null;
+  if (saved?.role === 'player' && saved.roomCode === code && saved.playerName === name && saved.playerId) {
+    const { data } = await sb.from('quiz_players').select('id').eq('id', saved.playerId).eq('room_code', code).eq('team_name', name).maybeSingle();
+    existingPlayer = data;
+  }
+  if (!existingPlayer) {
+    const { data } = await sb.from('quiz_players').select('id').eq('room_code', code).eq('team_name', name).order('joined_at', { ascending: true }).limit(1).maybeSingle();
+    existingPlayer = data;
+  }
 
+  myPlayerId = existingPlayer?.id || 'p_' + Math.random().toString(36).slice(2, 11);
+  if (existingPlayer) {
+    const { error } = await sb.from('quiz_players').update({ buzz_sound: sound }).eq('id', myPlayerId).eq('room_code', code);
+    if (error) return alert('Could not reconnect: ' + error.message);
+  } else {
+    const { error } = await sb.from('quiz_players').insert({
+      id: myPlayerId,
+      room_code: code,
+      team_name: name,
+      buzz_sound: sound,
+      score: 0
+    });
+    if (error) return alert('Could not join: ' + error.message);
+  }
+
+  saveSession('player', code, name, myPlayerId);
   document.getElementById('player-join').classList.add('hidden');
   document.getElementById('player-pad').classList.remove('hidden');
   document.getElementById('p-team-display').innerText = name;
