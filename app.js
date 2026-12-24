@@ -72,22 +72,21 @@ function getRoundConfig(room, roundNum = room.current_round) {
   return { type: entry.type || 'fastest', images: Number(entry.images) || 2 };
 }
 
-async function playSound(type) {
+function playSound(type) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   if (!AudioContext) {
     alert('Audio playback is not supported by this browser.');
     return;
   }
   if (!audioContext) audioContext = new AudioContext();
-  try {
-    if (audioContext.state !== 'running') await audioContext.resume();
-  } catch (error) {
-    console.error('Could not start audio playback.', error);
-    alert('Could not start audio playback. Check your device audio settings.');
-    return;
+  const ctx = audioContext;
+  if (ctx.state !== 'running') {
+    ctx.resume().catch(error => {
+      console.error('Could not start audio playback.', error);
+      alert('Could not start audio playback. Check your device audio settings.');
+    });
   }
 
-  const ctx = audioContext;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.connect(gain);
