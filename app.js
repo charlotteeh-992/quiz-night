@@ -11,7 +11,7 @@ let myPlayerId = null;
 let roomState = null;
 let playersState = [];
 let realtimeChannel = null;
-let audioContext = null;
+const soundAudio = {};
 
 let activeGridSize = 4;
 let activeRevealSpeedMs = 2000;
@@ -73,45 +73,20 @@ function getRoundConfig(room, roundNum = room.current_round) {
 }
 
 function playSound(type) {
-  const AudioContext = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContext) {
-    alert('Audio playback is not supported by this browser.');
-    return;
-  }
-  if (!audioContext) audioContext = new AudioContext();
-  const ctx = audioContext;
-  if (ctx.state !== 'running') {
-    ctx.resume().catch(error => {
-      console.error('Could not start audio playback.', error);
-      alert('Could not start audio playback. Check your device audio settings.');
-    });
+  const sound = ['horn', 'bell', 'boing', 'laser'].includes(type) ? type : 'laser';
+  let audio = soundAudio[sound];
+  if (!audio) {
+    audio = new Audio(`./sounds/${sound}.wav`);
+    audio.preload = 'auto';
+    soundAudio[sound] = audio;
   }
 
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-
-  if (type === 'horn') {
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(180, ctx.currentTime);
-    osc.frequency.linearRampToValueAtTime(220, ctx.currentTime + 0.4);
-  } else if (type === 'bell') {
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-  } else if (type === 'boing') {
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(150, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(600, ctx.currentTime + 0.35);
-  } else {
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(900, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.25);
-  }
-  gain.gain.setValueAtTime(0.3, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.45);
-  osc.start();
-  osc.stop(ctx.currentTime + 0.45);
+  audio.currentTime = 0;
+  const playback = audio.play();
+  if (playback) playback.catch(error => {
+    console.error('Could not play sound.', error);
+    alert('Could not play sound. Check your device audio settings.');
+  });
 }
 
 window.onload = async () => {
