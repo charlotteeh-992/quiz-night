@@ -299,12 +299,10 @@ function getAwardPoints(room, player) {
     return (room.buzzed_player_id || room.question_buzzer_id) === player.id ? 5 : 0;
   }
   if (typeof player.answer_time_ms !== 'number') return 1;
-  const seconds = player.answer_time_ms / 1000;
-  if (seconds <= 3) return 5;
-  if (seconds <= 6) return 4;
-  if (seconds <= 10) return 3;
-  if (seconds <= 15) return 2;
-  return 1;
+
+  const revealDurationMs = (room.grid_size || 4) ** 2 * (room.reveal_speed_ms || 2000);
+  const progress = player.answer_time_ms / revealDurationMs;
+  return Math.max(1, Math.ceil(5 * (1 - progress)));
 }
 
 /* --- MASTER SETUP & CONTROLS --- */
