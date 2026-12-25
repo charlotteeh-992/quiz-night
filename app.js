@@ -20,6 +20,11 @@ let lastRenderedQuestionKey = '';
 let lastPlayerQuestionKey = '';
 let lastBuzzedId = null;
 let noResponsePromptedKey = '';
+let tvSoundEnabled = false;
+let audioContext = null;
+const soundBuffers = {};
+const soundBufferPromises = {};
+const soundTypes = ['horn', 'bell', 'boing', 'laser'];
 
 let setupRounds = [
   { type: 'fastest', images: 2 },
@@ -72,8 +77,51 @@ function getRoundConfig(room, roundNum = room.current_round) {
   return { type: entry.type || 'fastest', images: Number(entry.images) || 2 };
 }
 
+function getAudioContext() {
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) return null;
+  if (!audioContext) audioContext = new AudioContextConstructor();
+  return audioContext;
+}
+
+function loadSoundBuffer(sound) {
+  if (soundBuffers[sound]) return Promise.resolve(soundBuffers[sound]);
+  if (!soundBufferPromises[sound]) {
+    soundBufferPromises[sound] = fetch(`./sounds/${sound}.wav`)
+      .then(response => {
+        if (!response.ok) throw new Error(`Could not load ${sound} sound (${response.status}).`);
+        return response.arrayBuffer();
+      })
+      .then(data => audioContext.decodeAudioData(data))
+      .then(buffer => {
+        soundBuffers[sound] = buffer;
+        return buffer;
+      })
+      .finally(() => {
+        delete soundBufferPromises[sound];
+      });
+  }
+  return soundBufferPromises[sound];
+}
+
+function playSoundBuffer(soundBuffer) {
+  const source = audioContext.createBufferSource();
+  source.buffer = soundBuffer;
+  source.connect(audioContext.destination);
+  source.start();
+}
+
 function playSound(type) {
-  const sound = ['horn', 'bell', 'boing', 'laser'].includes(type) ? type : 'laser';
+  const sound = soundTypes.includes(type) ? type : 'laser';
+  if (currentRole === 'tv' && !tvSoundEnabled) return;
+
+  if (currentRole === 'tv' && audioContext) {
+    loadSoundBuffer(sound).then(playSoundBuffer).catch(error => {
+      console.error('Could not load TV sound.', error);
+    });
+    return;
+  }
+
   let audio = soundAudio[sound];
   if (!audio) {
     audio = new Audio(`./sounds/${sound}.wav`);
@@ -87,6 +135,39 @@ function playSound(type) {
     console.error('Could not play sound.', error);
     alert('Could not play sound. Check your device audio settings.');
   });
+}
+
+async function enableTVSound() {
+  const button = document.getElementById('tv-sound-btn');
+  try {
+    const context = getAudioContext();
+    if (!context) {
+      tvSoundEnabled = true;
+      button.innerText = '🔊 TV Sound On — tap to test';
+      playSound('bell');
+      return;
+    }
+
+    await context.resume();
+    if (context.state !== 'running') throw new Error('The audio context did not start.');
+
+    const silentSource = context.createBufferSource();
+    silentSource.buffer = context.createBuffer(1, 1, context.sampleRate);
+    silentSource.connect(context.destination);
+    silentSource.start();
+
+    const bell = await loadSoundBuffer('bell');
+    tvSoundEnabled = true;
+    button.innerText = '🔊 TV Sound On — tap to test';
+    playSoundBuffer(bell);
+    soundTypes.filter(sound => sound !== 'bell').forEach(sound => {
+      loadSoundBuffer(sound).catch(error => console.error('Could not preload TV sound.', error));
+    });
+  } catch (error) {
+    console.error('Could not enable TV sound.', error);
+    button.innerText = '🔊 Enable TV Sound';
+    alert('Could not enable TV sound. Check your device audio settings and try again.');
+  }
 }
 
 window.onload = async () => {
